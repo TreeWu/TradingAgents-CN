@@ -1,0 +1,78 @@
+name: tradingagents
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    image: ${BACKEND_IMAGE:-tradingagents-backend}:${IMAGE_TAG:-external}
+    container_name: ${BACKEND_CONTAINER_NAME:-tradingagents-backend}
+    env_file:
+      - ${ENV_FILE:-.env.external}
+    environment:
+      DOCKER_CONTAINER: "true"
+      HOST: "0.0.0.0"
+      PORT: "8000"
+      DEBUG: "${DEBUG:-false}"
+      TZ: "${TZ:-Asia/Shanghai}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      TRADINGAGENTS_LOG_LEVEL: "${TRADINGAGENTS_LOG_LEVEL:-INFO}"
+      TRADINGAGENTS_LOG_DIR: "/app/logs"
+      TRADINGAGENTS_LOG_FILE: "/app/logs/tradingagents.log"
+    ports:
+      - "${BACKEND_BIND_HOST:-127.0.0.1}:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./logs:/app/logs
+      - ./data:/app/data
+      - ./config:/app/config
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - tradingagents-external
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "${BACKEND_LOG_MAX_SIZE:-100m}"
+        max-file: "${BACKEND_LOG_MAX_FILE:-3}"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+    image: ${FRONTEND_IMAGE:-tradingagents-frontend}:${IMAGE_TAG:-external}
+    container_name: ${FRONTEND_CONTAINER_NAME:-tradingagents-frontend}
+    environment:
+      TZ: "${TZ:-Asia/Shanghai}"
+    ports:
+      - "${FRONTEND_BIND_HOST:-127.0.0.1}:${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - tradingagents-external
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "${FRONTEND_LOG_MAX_SIZE:-50m}"
+        max-file: "${FRONTEND_LOG_MAX_FILE:-2}"
+
+networks:
+  tradingagents-external:
+    driver: bridge
+    name: ${DOCKER_NETWORK:-tradingagents-external}
